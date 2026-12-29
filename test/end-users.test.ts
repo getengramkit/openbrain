@@ -99,17 +99,17 @@ test("an end user's memories are hidden from every other end user, through MCP",
     const b = await mcp(base, apps.first.token, "bob");
     try {
       const names = (await a.client.listTools()).tools.map((t) => t.name).sort();
-      assert.deepEqual(names, ["get_memory", "memory_history", "remember", "retract", "search_memories", "supersede"], "no household task filing");
+      assert.deepEqual(names, ["get_memory", "get_memory_history", "retract_memory", "save_memory", "search_memories", "supersede_memory"], "no household task filing");
 
-      const m = (await a.call("remember", { title: "Alice's allergy", content: "Penicillin.", kind: "fact", source: "test" })).data;
+      const m = (await a.call("save_memory", { title: "Alice's allergy", content: "Penicillin.", kind: "fact", source: "test" })).data;
       assert.deepEqual((await a.call("search_memories", { query: "allergy penicillin" })).data.memories.map((x: { id: string }) => x.id), [m.id]);
 
       assert.deepEqual((await b.call("search_memories", { query: "allergy penicillin" })).data.memories, []);
       assert.deepEqual((await b.call("search_memories", {})).data.memories, []);
       assert.equal((await b.call("get_memory", { id: m.id })).isError, true);
-      assert.equal((await b.call("memory_history", { id: m.id })).isError, true);
-      assert.equal((await b.call("supersede", { id: m.id, title: "Hijacked", content: "x", kind: "fact", source: "test" })).isError, true);
-      assert.equal((await b.call("retract", { id: m.id, reason: "no", source: "test" })).isError, true);
+      assert.equal((await b.call("get_memory_history", { id: m.id })).isError, true);
+      assert.equal((await b.call("supersede_memory", { id: m.id, title: "Hijacked", content: "x", kind: "fact", source: "test" })).isError, true);
+      assert.equal((await b.call("retract_memory", { id: m.id, reason: "no", source: "test" })).isError, true);
     } finally {
       await a.client.close();
       await b.client.close();

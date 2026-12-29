@@ -3,7 +3,7 @@ import { Accounts, hashToken, poolOpen } from "./accounts.ts";
 import { embedderFromEnv } from "./embeddings.ts";
 import { Events } from "./events.ts";
 import { toolLogger } from "./http.ts";
-import { errorText, exitOnUncaught } from "./log.ts";
+import { errorText, exitOnUncaught, stop } from "./log.ts";
 import { createMcpServer, taskHostsFromEnv } from "./mcp.ts";
 import { embedQuery, Forbidden, Memories } from "./memory.ts";
 import { OPENWEBUI_CLIENT } from "./openwebui.ts";
@@ -17,7 +17,7 @@ exitOnUncaught();
 
 const required = (name: string) => {
   const value = process.env[name];
-  if (!value) throw new Error(`${name} is not set`);
+  if (!value) stop(`${name} is not set`);
   return value;
 };
 

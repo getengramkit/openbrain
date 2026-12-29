@@ -71,9 +71,9 @@ test("no request, success or failure, puts what was stored or searched for into 
     const client = new Client({ name: "log-test", version: "0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
     try {
-      await client.callTool({ name: "remember", arguments: { ...memory, title: `MCP ${canary}` } });
+      await client.callTool({ name: "save_memory", arguments: { ...memory, title: `MCP ${canary}` } });
       await client.callTool({ name: "search_memories", arguments: { query: canary } });
-      const refused = await client.callTool({ name: "remember", arguments: { ...memory, content: `${canary} ${trip}` } }).catch((e) => ({ isError: true, thrown: e }));
+      const refused = await client.callTool({ name: "save_memory", arguments: { ...memory, content: `${canary} ${trip}` } }).catch((e) => ({ isError: true, thrown: e }));
       statuses.mcpRefusedRow = (refused as { isError?: boolean }).isError ? 500 : 200;
     } finally {
       await client.close();

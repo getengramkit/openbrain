@@ -285,6 +285,9 @@ DATABASE_URL="postgres://openbrain_app:<APP_DB_PASSWORD>@127.0.0.1:5433/openbrai
   OLLAMA_URL=http://127.0.0.1:11435 node src/stdio.ts
 ```
 
+An MCP client starts the server from a folder of its own, so in its settings give the script's full path, such as
+`/path/to/openbrain/src/stdio.ts`.
+
 It acts as that token's person and offers the same tools. Keep the app from step 1 running too: it embeds new
 memories, and until it has, they are found by keywords only. Without an embedder set, every search is by keywords only.
 
@@ -316,7 +319,7 @@ Tools without MCP can use the REST API, which mirrors the MCP tools:
 
 | MCP tool | REST |
 |---|---|
-| `remember` | `POST /api/memories` |
+| `save_memory` | `POST /api/memories` |
 | `file_task` (only when `TASK_HOSTS` is set) | `POST /api/memories` with kind `task`, space `household` and tags `task`, `open`, the severity (and `local`, and `host:<name>` for a task one machine must run, one of the names in `TASK_HOSTS`); the MCP tool also records the Open WebUI chat (`X-OpenWebUI-Chat-Id`) as `metadata.chat_id` |
 | `search_memories` | `GET /api/memories?q=&kind=&source=&tag=&space=&since=&until=&all=true&due=true&in_effect=true&limit=&offset=`; `space` narrows to one space the token's account sees: its own name, or a shared space it is in |
 | `list_spaces` | `GET /api/spaces` (`{spaces}`: the account's own space, then the shared spaces it is in or manages, each `{name, label, kind, role, manager, members, archived, canManage, memories}`, where `memories` counts its current memories, or is null for a space the brain owner manages without being in it); `GET /api/spaces/:name` for one |
@@ -325,9 +328,9 @@ Tools without MCP can use the REST API, which mirrors the MCP tools:
 | — | `POST /api/spaces/:name/manager` with `{name}` (hands the space to another member) |
 | — | `POST /api/spaces/:name/archive`, `/unarchive`; `DELETE /api/spaces/:name` (204; 409 while it holds memories). A refusal is 403, a space you can't see 404 |
 | `get_memory` | `GET /api/memories/:id` |
-| `memory_history` | `GET /api/memories/:id/history` |
-| `supersede` | `POST /api/memories/:id/supersede` |
-| `retract` | `POST /api/memories/:id/retract` with `{reason, source}` (403 unless you wrote the memory's first version, manage its space or own the brain) |
+| `get_memory_history` | `GET /api/memories/:id/history` |
+| `supersede_memory` | `POST /api/memories/:id/supersede` |
+| `retract_memory` | `POST /api/memories/:id/retract` with `{reason, source}` (403 unless you wrote the memory's first version, manage its space or own the brain) |
 | — | `GET /api/facets` (counts by kind, tag, source) |
 | — | `GET /api/metrics` (the `/metrics` page's numbers, as JSON) |
 | — | `POST /api/jot` with `{text, source}` (free text, parsed like the dashboard's jot box) |
@@ -337,7 +340,7 @@ Tools without MCP can use the REST API, which mirrors the MCP tools:
 
 ### What a memory says about itself
 
-`remember` and `supersede` also take these, all optional (`src/trust.ts`):
+`save_memory` and `supersede_memory` also take these, all optional (`src/trust.ts`):
 
 | Field | What it says |
 |---|---|

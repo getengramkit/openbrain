@@ -227,25 +227,25 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
     }],
     ["POST", /^\/api\/memories$/, "token", async (req) => {
       const body = (await readJson(req)) as any;
-      return json(201, await tool(req, "remember", {}, () => store.remember(body)));
+      return json(201, await tool(req, "save_memory", {}, () => store.remember(body)));
     }],
     ["POST", /^\/api\/jot$/, "token", async (req) => {
       const body = ((await readJson(req)) ?? {}) as { text?: string; source?: string };
       if (!body.text?.trim()) throw new InvalidMemory("text: write something to jot");
       const jot = parseJot(body.text);
-      return json(201, await tool(req, "remember", {}, () => store.remember({ ...jot, source: body.source || "api" })));
+      return json(201, await tool(req, "save_memory", {}, () => store.remember({ ...jot, source: body.source || "api" })));
     }],
     ["GET", new RegExp(`^/api/memories/${id}$`), "token", async (req, _url, m) =>
       json(200, await tool(req, "get_memory", {}, () => store.get(m[1]!)))],
     ["GET", new RegExp(`^/api/memories/${id}/history$`), "token", async (req, _url, m) =>
-      json(200, await tool(req, "memory_history", {}, () => store.history(m[1]!)))],
+      json(200, await tool(req, "get_memory_history", {}, () => store.history(m[1]!)))],
     ["POST", new RegExp(`^/api/memories/${id}/supersede$`), "token", async (req, _url, m) => {
       const body = (await readJson(req)) as any;
-      return json(201, await tool(req, "supersede", {}, () => store.supersede(m[1]!, body)));
+      return json(201, await tool(req, "supersede_memory", {}, () => store.supersede(m[1]!, body)));
     }],
     ["POST", new RegExp(`^/api/memories/${id}/retract$`), "token", async (req, _url, m) => {
       const body = ((await readJson(req)) ?? {}) as { reason?: string; source?: string };
-      return json(201, await tool(req, "retract", {}, () => store.retract(m[1]!, body.reason ?? "", body.source ?? "")));
+      return json(201, await tool(req, "retract_memory", {}, () => store.retract(m[1]!, body.reason ?? "", body.source ?? "")));
     }],
     ["GET", /^\/api\/facets$/, "token", async () => json(200, await store.facets())],
     ["GET", /^\/api\/metrics$/, "token", async () => json(200, await events.metrics())],

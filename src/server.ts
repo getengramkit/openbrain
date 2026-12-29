@@ -10,13 +10,13 @@ import { SiteReadings } from "./sites.ts";
 import { Events, retentionFromEnv } from "./events.ts";
 import { startSlack } from "./slack.ts";
 import { MemoryFeed } from "./stream.ts";
-import { exitOnUncaught, logError } from "./log.ts";
+import { exitOnUncaught, logError, stop } from "./log.ts";
 
 exitOnUncaught();
 
 const required = (name: string) => {
   const value = process.env[name];
-  if (!value) throw new Error(`${name} is not set`);
+  if (!value) stop(`${name} is not set`);
   return value;
 };
 

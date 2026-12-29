@@ -50,6 +50,13 @@ export function requestIdOf(req: IncomingMessage): string {
   return typeof fly === "string" && /^[A-Za-z0-9-]{1,64}$/.test(fly) ? fly : randomUUID();
 }
 
+// Stops a server that can't start as it is set up. The message is ours, written for whoever starts it, and holds no secret;
+// anything else that goes wrong is reported by exitOnUncaught, without its text.
+export function stop(message: string): never {
+  console.error(message);
+  process.exit(1);
+}
+
 // Node's own report of an uncaught error prints the whole error, a database error's detail included: this reports it as
 // every other failure and stops the process, as Node would.
 export function exitOnUncaught() {

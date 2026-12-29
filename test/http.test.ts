@@ -116,26 +116,26 @@ test("MCP tools remember, search, supersede and retract, and log each call", () 
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers } }));
     try {
       const names = (await client.listTools()).tools.map((t) => t.name).sort();
-      assert.deepEqual(names, ["get_memory", "list_spaces", "memory_history", "remember", "retract", "search_memories", "supersede"]);
+      assert.deepEqual(names, ["get_memory", "get_memory_history", "list_spaces", "retract_memory", "save_memory", "search_memories", "supersede_memory"]);
 
       const call = async (name: string, args: Record<string, unknown>) => {
         const r: any = await client.callTool({ name, arguments: args });
         return { isError: r.isError ?? false, data: r.structuredContent, text: r.content[0].text as string };
       };
 
-      const m = (await call("remember", body)).data;
+      const m = (await call("save_memory", body)).data;
       assert.equal(m.title, "Backups");
 
       const found = await call("search_memories", { query: "keybase" });
       assert.deepEqual(found.data.memories.map((x: any) => x.id), [m.id]);
 
-      const next = (await call("supersede", { id: m.id, ...body, content: "Keybase and the NAS." })).data;
+      const next = (await call("supersede_memory", { id: m.id, ...body, content: "Keybase and the NAS." })).data;
       assert.equal(next.supersedes, m.id);
 
-      const history = await call("memory_history", { id: m.id });
+      const history = await call("get_memory_history", { id: m.id });
       assert.deepEqual(history.data.memories.map((x: any) => x.id), [m.id, next.id]);
 
-      const retracted = await call("retract", { id: next.id, reason: "No longer backing up.", source: "test" });
+      const retracted = await call("retract_memory", { id: next.id, reason: "No longer backing up.", source: "test" });
       assert.equal(retracted.data.kind, "retraction");
       assert.deepEqual((await call("search_memories", { query: "keybase" })).data.memories, []);
 
@@ -144,7 +144,7 @@ test("MCP tools remember, search, supersede and retract, and log each call", () 
       assert.deepEqual(rows[0].detail.ids, [m.id]);
       assert.equal(rows[0].source, "test-agent");
 
-      const secret = await call("remember", { ...body, content: fake.githubToken() });
+      const secret = await call("save_memory", { ...body, content: fake.githubToken() });
       assert.equal(secret.isError, true);
       assert.match(secret.text, /secret/);
     } finally {
@@ -233,7 +233,7 @@ test("MCP remembers are stamped with the client token's client", () =>
     const headers = { authorization: `Bearer ${clientToken.token}`, "user-agent": "test-agent/1.0" };
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers } }));
     try {
-      const r: any = await client.callTool({ name: "remember", arguments: body });
+      const r: any = await client.callTool({ name: "save_memory", arguments: body });
       assert.equal(r.structuredContent.metadata.client, clientToken.client);
     } finally {
       await client.close();
@@ -265,7 +265,7 @@ test("MCP remembers are stamped with the X-OpenBrain-Model header", () =>
     const headers = { authorization: `Bearer ${clientToken.token}`, "x-openbrain-model": "qwen-test" };
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers } }));
     try {
-      const r: any = await client.callTool({ name: "remember", arguments: body });
+      const r: any = await client.callTool({ name: "save_memory", arguments: body });
       assert.equal(r.structuredContent.metadata.model, "qwen-test");
     } finally {
       await client.close();

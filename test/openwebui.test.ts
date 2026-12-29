@@ -87,7 +87,7 @@ test("an Open WebUI MCP call with a valid JWT remembers into the named person's 
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "remember", arguments: { title: "MCP note", content: "Written through Open WebUI.", kind: "fact", source: "open-webui" } },
+        params: { name: "save_memory", arguments: { title: "MCP note", content: "Written through Open WebUI.", kind: "fact", source: "open-webui" } },
       }),
     });
     assert.equal(res.status, 200);
@@ -104,7 +104,7 @@ test("a memory an Open WebUI model writes is recorded as written by open-webui, 
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "remember", arguments: { title: "Claims to be Claude", content: "A note.", kind: "note", tags: ["local"], source: "claude-code", metadata: { client: "claude-code-atlas" } } },
+        params: { name: "save_memory", arguments: { title: "Claims to be Claude", content: "A note.", kind: "note", tags: ["local"], source: "claude-code", metadata: { client: "claude-code-atlas" } } },
       }),
     });
     const memory = (await res.json()).result.structuredContent;
@@ -168,7 +168,7 @@ test("an Open WebUI email finds its person whatever its case, and is stored lowe
 const rememberViaWebui = async (base: string, args: object) => {
   const res = await call(base, "/mcp", { ...viaWebui(mint(claimsFor(webuiEmails.first))), accept: "application/json, text/event-stream" }, {
     method: "POST",
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "remember", arguments: { content: "Run the tests.", source: "open-webui", ...args } } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "save_memory", arguments: { content: "Run the tests.", source: "open-webui", ...args } } }),
   });
   return (await res.json()).result;
 };
@@ -194,7 +194,7 @@ test("other tools may still remember a task over MCP", () =>
   withServer(async ({ base }) => {
     const res = await call(base, "/mcp", { authorization: `Bearer ${clientToken.token}`, accept: "application/json, text/event-stream" }, {
       method: "POST",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "remember", arguments: { title: "From Claude Code", content: "Run the tests.", kind: "task", tags: ["task", "open"], source: "claude-code" } } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "save_memory", arguments: { title: "From Claude Code", content: "Run the tests.", kind: "task", tags: ["task", "open"], source: "claude-code" } } }),
     });
     const r = (await res.json()).result;
     assert.equal(r.isError, undefined);

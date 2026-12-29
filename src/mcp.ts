@@ -9,13 +9,13 @@ import { Spaces } from "./spaces.ts";
 import { BASES, CONFIDENCES, EVIDENCE_TYPES, STATUSES } from "./trust.ts";
 
 const TRUST_INSTRUCTIONS = `- Mark your own conclusions basis inferred. Give a one-off or temporary exception a scope and effectiveTo, so it doesn't become the rule.
-- A search result may carry a note in [brackets], such as inferred, ended or recheck due: weigh it first, and when one is due, check it and supersede it.`;
+- A search result may carry a note in [brackets], such as inferred, ended or recheck due: weigh it first, and when one is due, check it and call supersede_memory.`;
 
 const INSTRUCTIONS = `OpenBrain is the signed-in person's long-term memory, shared by every AI tool they use.
 - You see their own memories and the shared spaces they are in: the household (shared with the people they live with) and any space a person made, for a project or a group. Each memory's space says which; list_spaces names them.
 - Remember into their own space by default. Use a shared space only for what its members should know: "household" for the house and everyone in it, or the space made for that project or group.
-- Search before you remember, so you do not store duplicates.
-- Memories cannot be edited. When one is outdated or wrong, call supersede with the corrected memory, or retract it.
+- Search before you save, so you do not store duplicates.
+- Memories cannot be edited. When one is outdated or wrong, call supersede_memory with the corrected one, or retract_memory.
 - Never store secrets: no passwords, tokens, API keys or private keys. Store a reference instead: the env var name, the secret manager path, or the file path.
 - One idea per memory. Write it so it makes sense on its own months from now: what is true, and why it matters.
 ${TRUST_INSTRUCTIONS}
@@ -23,13 +23,13 @@ ${TRUST_INSTRUCTIONS}
 
 // Added where there are machines to run tasks (TASK_HOSTS).
 const TASK_INSTRUCTIONS = `
-- To hand work to the house's agents (Claude or the local models), call file_task. Never file a task with remember.`;
+- To hand work to the house's agents (Claude or the local models), call file_task. Never file a task with save_memory.`;
 
 // For an end user of a developer's app: its own memories only, so nothing about households or the house's agents.
 const END_USER_INSTRUCTIONS = `OpenBrain is this user's long-term memory, private to them.
 - You see only their own memories.
-- Search before you remember, so you do not store duplicates.
-- Memories cannot be edited. When one is outdated or wrong, call supersede with the corrected memory, or retract it.
+- Search before you save, so you do not store duplicates.
+- Memories cannot be edited. When one is outdated or wrong, call supersede_memory with the corrected one, or retract_memory.
 - Never store secrets: no passwords, tokens, API keys or private keys.
 - One idea per memory. Write it so it makes sense on its own months from now: what is true, and why it matters.
 ${TRUST_INSTRUCTIONS}`;
@@ -78,7 +78,7 @@ const memoryFields = {
     .describe('Where to keep it: omit for the person\'s own space, or the name of a shared space they are in (list_spaces), e.g. "household". A superseding memory always stays where the original lives.'),
   ...describedTrust,
 };
-// supersede takes the same fields, explained once, in remember: every session pays for each word of a tool's schema.
+// supersede_memory takes the same fields, explained once, in save_memory: every session pays for each word of a tool's schema.
 // It keeps an exception's limits unless told otherwise; null clears one.
 const supersedeFields = {
   ...memoryFields,
@@ -163,17 +163,17 @@ export function createMcpServer({ scope, embedQuery, client, chatId, endUser = f
     (args: A) =>
       call(name, args, (store) => work(store, args));
 
-  const server = new McpServer({ name: "openbrain", version: "0.1.0" }, { instructions: endUser ? END_USER_INSTRUCTIONS : INSTRUCTIONS + (filesTasks ? TASK_INSTRUCTIONS : "") });
+  const server = new McpServer({ name: "openbrain", version: "0.1.2" }, { instructions: endUser ? END_USER_INSTRUCTIONS : INSTRUCTIONS + (filesTasks ? TASK_INSTRUCTIONS : "") });
 
   server.registerTool(
-    "remember",
-    { description: "Store a new memory. Search first; if a similar memory exists, supersede it instead.", inputSchema: memoryFields },
+    "save_memory",
+    { description: "Store a new memory. Search first with search_memories; if a similar memory exists, use supersede_memory instead.", inputSchema: memoryFields },
     async (args) => {
-      // Chat models in Open WebUI keep saving tasks with remember, where no agent picks them up.
+      // Chat models in Open WebUI keep saving tasks with save_memory, where no agent picks them up.
       if (filesTasks && client?.startsWith(OPENWEBUI_CLIENT) && (args.kind === "task" || args.tags?.includes("task"))) {
-        return { isError: true, content: [{ type: "text" as const, text: "Tasks aren't saved with remember. Call file_task with a title, the brief and a severity to hand this to the house's agents." }] };
+        return { isError: true, content: [{ type: "text" as const, text: "Tasks aren't saved with save_memory. Call file_task with a title, the brief and a severity to hand this to the house's agents." }] };
       }
-      return call("remember", args, (store) => store.remember(args));
+      return call("save_memory", args, (store) => store.remember(args));
     },
   );
 
@@ -231,7 +231,7 @@ export function createMcpServer({ scope, embedQuery, client, chatId, endUser = f
         until: z.string().optional().describe("ISO date: only memories created before it."),
         space: z.string().optional().describe("Only memories in this space: the person's own space, or a shared space they are in, by name."),
         includeSuperseded: z.boolean().optional(),
-        due: z.boolean().optional().describe("Only memories past their recheck date, longest overdue first."),
+        due: z.boolean().optional().describe("Only memories past their recheck date; without a query, longest overdue first."),
         inEffect: z.boolean().optional().describe("Leave out memories that have ended or not begun."),
         limit: z.number().int().optional().describe(`Default ${SEARCH_LIMIT}, max 200.`),
         offset: z.number().int().optional(),
@@ -254,8 +254,9 @@ export function createMcpServer({ scope, embedQuery, client, chatId, endUser = f
     "list_spaces",
     {
       description:
-        "The spaces this person can remember into: their own space, then the shared spaces they are in (the household, and spaces " +
-        "made for a project or a group), each with its name, label, members and the person's role in it.",
+        "List this person's spaces: their own, then the shared spaces they are in or manage (the household, and spaces made for a " +
+        "project or a group), each with its name, label, members, the person's role in it and whether it is archived (read-only). " +
+        "Use it to find the space to save a memory to, or to search in.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -265,7 +266,7 @@ export function createMcpServer({ scope, embedQuery, client, chatId, endUser = f
   server.registerTool(
     "get_memory",
     {
-      description: "Get one memory's full text and details by id, including what superseded it, if anything. Use it when a search result's snippet isn't enough; for every version of it, use memory_history.",
+      description: "Get one memory's full text and details by id, including what superseded it, if anything. Use it when a search result's snippet isn't enough; for every version of it, use get_memory_history.",
       inputSchema: { id: memoryId },
       annotations: { readOnlyHint: true },
     },
@@ -273,31 +274,31 @@ export function createMcpServer({ scope, embedQuery, client, chatId, endUser = f
   );
 
   server.registerTool(
-    "memory_history",
+    "get_memory_history",
     {
-      description: "The full version history of a memory, oldest first, given the id of any version.",
+      description: "Get every version of a memory in full, oldest first, given the id of any of them. Use it to see what changed and why; for one version, use get_memory.",
       inputSchema: { id: memoryId },
       annotations: { readOnlyHint: true },
     },
-    tool("memory_history", async (store, { id }) => ({ memories: await store.history(id) })),
+    tool("get_memory_history", async (store, { id }) => ({ memories: await store.history(id) })),
   );
 
   server.registerTool(
-    "supersede",
+    "supersede_memory",
     {
-      description: "Replace a memory with a corrected or updated one. The old memory stays in history but drops out of search results. Leave out tags to keep the old memory's tags, and scope, dates or reopenWhen to keep its limits (null clears one).",
+      description: "Replace a memory with a corrected or updated one; if it is wrong and nothing replaces it, use retract_memory. The old memory stays in history but drops out of search results. Leave out tags to keep the old memory's tags, and scope, dates or reopenWhen to keep its limits (null clears one).",
       inputSchema: { id: latestId, ...supersedeFields },
     },
-    tool("supersede", (store, { id, ...memory }) => store.supersede(id, memory)),
+    tool("supersede_memory", (store, { id, ...memory }) => store.supersede(id, memory)),
   );
 
   server.registerTool(
-    "retract",
+    "retract_memory",
     {
-      description: "Withdraw a memory that is wrong and has no replacement. It stays in history but drops out of search results.",
+      description: "Withdraw a memory that is wrong and has no replacement; if it has one, use supersede_memory. It stays in history but drops out of search results.",
       inputSchema: { id: latestId, reason: z.string().describe("Why it is being retracted."), source: z.string().describe("The tool retracting it, e.g. claude-code.") },
     },
-    tool("retract", (store, { id, reason, source }) => store.retract(id, reason, source)),
+    tool("retract_memory", (store, { id, reason, source }) => store.retract(id, reason, source)),
   );
 
   return server;

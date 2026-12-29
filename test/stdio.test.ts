@@ -22,7 +22,7 @@ const textOf = (r: unknown) => (r as { content: { text: string }[] }).content[0]
 test("over stdio the tools are listed before any database is reached", { timeout: 20_000 }, () =>
   withStdio({ DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", OPENBRAIN_TOKEN: "unused" }, async (client) => {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["get_memory", "list_spaces", "memory_history", "remember", "retract", "search_memories", "supersede"]);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["get_memory", "get_memory_history", "list_spaces", "retract_memory", "save_memory", "search_memories", "supersede_memory"]);
     assert.match(client.getInstructions() ?? "", /OpenBrain/);
   }));
 
@@ -68,4 +68,16 @@ test("over stdio every answer is delivered to a client that closes stdin and rea
     const ids = (await text(child.stdout)).trim().split("\n").map((line) => JSON.parse(line).id);
     assert.deepEqual(ids.sort((a, b) => a - b), Array.from({ length: asked + 1 }, (_, i) => i));
   }));
+});
+
+test("a missing setting is named on stderr, and nothing else is said", { timeout: 20_000 }, async () => {
+  for (const [args, settings, missing] of [
+    [["src/stdio.ts"], {}, "OPENBRAIN_TOKEN is not set"],
+    [["src/stdio.ts"], { OPENBRAIN_TOKEN: "unused" }, "DATABASE_URL is not set"],
+    [["src/server.ts"], {}, "DATABASE_URL is not set"],
+  ] as const) {
+    const child = spawn(process.execPath, args, { env: { ...getDefaultEnvironment(), ...settings }, stdio: ["ignore", "pipe", "pipe"] });
+    const [out, err, code] = await Promise.all([text(child.stdout), text(child.stderr), new Promise((r) => child.on("close", r))]);
+    assert.deepEqual([out, err, code], ["", `${missing}\n`, 1]);
+  }
 });
