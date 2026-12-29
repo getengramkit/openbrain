@@ -65,6 +65,13 @@ test("search_memories returns a snippet, not the whole memory, and says so", () 
     assert.match(tool.description!, /get_memory for full text/);
   }));
 
+test("every tool that takes a memory's id explains it", () =>
+  withClient(async (client) => {
+    const { tools } = await client.listTools();
+    const unexplained = tools.filter((t) => { const id = t.inputSchema.properties?.id as { description?: string } | undefined; return id && !id.description; });
+    assert.deepEqual(unexplained.map((t) => t.name), []);
+  }));
+
 test("search_memories returns 8 memories by default, or as many as asked for", () =>
   withClient(async (client, queries) => {
     const limitOfLastSearch = () => queries.findLast((q) => q.sql.includes("limit"))!.params[0];

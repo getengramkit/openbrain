@@ -89,6 +89,9 @@ const supersedeFields = {
   reopenWhen: trust.reopenWhen.nullable(),
 };
 
+const memoryId = z.string().describe("The memory's id, as search_memories gives it.");
+const latestId = z.string().describe("The memory's id. It must be the latest version.");
+
 // The text part is for clients that ignore structuredContent, so a search lists each result on one line.
 const result = (data: object, text = JSON.stringify(data)) => ({
   content: [{ type: "text" as const, text }],
@@ -261,7 +264,11 @@ export function createMcpServer({ scope, embedQuery, client, chatId, endUser = f
 
   server.registerTool(
     "get_memory",
-    { description: "Get one memory by id, including what superseded it, if anything.", inputSchema: { id: z.string() }, annotations: { readOnlyHint: true } },
+    {
+      description: "Get one memory's full text and details by id, including what superseded it, if anything. Use it when a search result's snippet isn't enough; for every version of it, use memory_history.",
+      inputSchema: { id: memoryId },
+      annotations: { readOnlyHint: true },
+    },
     tool("get_memory", (store, { id }) => store.get(id)),
   );
 
@@ -269,7 +276,7 @@ export function createMcpServer({ scope, embedQuery, client, chatId, endUser = f
     "memory_history",
     {
       description: "The full version history of a memory, oldest first, given the id of any version.",
-      inputSchema: { id: z.string() },
+      inputSchema: { id: memoryId },
       annotations: { readOnlyHint: true },
     },
     tool("memory_history", async (store, { id }) => ({ memories: await store.history(id) })),
@@ -279,7 +286,7 @@ export function createMcpServer({ scope, embedQuery, client, chatId, endUser = f
     "supersede",
     {
       description: "Replace a memory with a corrected or updated one. The old memory stays in history but drops out of search results. Leave out tags to keep the old memory's tags, and scope, dates or reopenWhen to keep its limits (null clears one).",
-      inputSchema: { id: z.string().describe("The memory being replaced. It must be the latest version."), ...supersedeFields },
+      inputSchema: { id: latestId, ...supersedeFields },
     },
     tool("supersede", (store, { id, ...memory }) => store.supersede(id, memory)),
   );
@@ -288,7 +295,7 @@ export function createMcpServer({ scope, embedQuery, client, chatId, endUser = f
     "retract",
     {
       description: "Withdraw a memory that is wrong and has no replacement. It stays in history but drops out of search results.",
-      inputSchema: { id: z.string(), reason: z.string().describe("Why it is being retracted."), source: z.string() },
+      inputSchema: { id: latestId, reason: z.string().describe("Why it is being retracted."), source: z.string().describe("The tool retracting it, e.g. claude-code.") },
     },
     tool("retract", (store, { id, reason, source }) => store.retract(id, reason, source)),
   );
