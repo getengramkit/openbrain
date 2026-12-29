@@ -41,7 +41,8 @@ const made = {
   anthropicKey: `sk-ant-api03-${random(28)}`,
   privateKey: pem("OPENSSH PRIVATE KEY", random(20)),
   jwt: `${base64url({ alg: "HS256" })}.${base64url({ sub: random(10) })}.${random(43)}`,
-  highEntropy: `${random(33)}aA1`,
+  // No character twice, so its entropy is always well above what the scanner asks for.
+  highEntropy: [...ALPHANUMERIC].sort(() => randomInt(2) - 0.5).slice(0, 33).join("") + "-aA1",
 };
 export const fake = {
   githubToken: () => made.githubToken,

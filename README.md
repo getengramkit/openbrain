@@ -1,5 +1,7 @@
 # openbrain
 
+[![openbrain on Glama](https://glama.ai/mcp/servers/getengramkit/openbrain/badges/score.svg)](https://glama.ai/mcp/servers/getengramkit/openbrain)
+
 Every AI tool you use starts from zero: what you told one assistant, the next never heard. openbrain is one
 long-term memory they all share: an append-only Postgres table, an MCP server any model can use, a dashboard
 for people (search, jot, metrics) and Slack capture.

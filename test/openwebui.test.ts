@@ -50,8 +50,9 @@ test("a JWT up to 30 seconds past its expiry is still accepted, for clock skew b
 });
 
 test("signatures match other HS256 implementations (the RFC 7519 / jwt.io example token)", () => {
-  // Built at runtime so the repo holds no JWT-shaped string; it has no iss, so it fails after the signature check.
-  const example = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + ".eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ" + ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+  // The signature is the published one for these exact parts. The token has no iss, so it fails after the signature check.
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const example = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: "1234567890", name: "John Doe", iat: 1516239022 })}.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c`;
   assert.throws(() => webuiUser(example, "your-256-bit-secret", 1516239022), /issued by open-webui/);
   assert.throws(() => webuiUser(example, "wrong-secret", 1516239022), /signature/);
 });
