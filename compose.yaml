@@ -1,0 +1,103 @@
+name: openbrain
+
+x-migrate: &migrate
+  image: ghcr.io/amacneil/dbmate:2.39.0
+  command: --wait --no-dump-schema up
+  volumes:
+    - ./db:/db:ro
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "openbrain"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *migrate
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/openbrain?sslmode=disable
+
+  migrate-test:
+    <<: *migrate
+    profiles: [test]
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/openbrain_test?sslmode=disable
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://openbrain_app:${APP_DB_PASSWORD}@db:5432/openbrain
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_CHANNEL: ${SLACK_CHANNEL:-}
+      SLACK_ACCOUNT: ${SLACK_ACCOUNT:-}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8787}
+      OLLAMA_URL: http://ollama:11434
+      EMBEDDING_MODEL: nomic-embed-text
+      # Optional; empty means unset (see .env.example).
+      OPENWEBUI_JWT_SECRET: ${OPENWEBUI_JWT_SECRET:-}
+      TASK_HOSTS: ${TASK_HOSTS:-}
+      DOCUMENT_SITE_HOSTS: ${DOCUMENT_SITE_HOSTS:-}
+      DOCUMENT_SECTION_LIMIT: ${DOCUMENT_SECTION_LIMIT:-}
+      DOCUMENT_MONTHLY_ALLOWANCE: ${DOCUMENT_MONTHLY_ALLOWANCE:-}
+      EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-}
+      QUERY_RETENTION_DAYS: ${QUERY_RETENTION_DAYS:-}
+      MIN_SIMILARITY: ${MIN_SIMILARITY:-}
+      LLAMA_EMBED_URL: ${LLAMA_EMBED_URL:-}
+      LLAMA_EMBED_KEY: ${LLAMA_EMBED_KEY:-}
+      SECTION_EMBED_URL: ${SECTION_EMBED_URL:-}
+      PORT: "8787"
+    ports:
+      - "127.0.0.1:8787:8787"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      ollama:
+        condition: service_started
+
+  # CPU only (no GPU is passed in), so it never competes with local LLMs for VRAM.
+  ollama:
+    image: ollama/ollama:0.40.26
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    # Keep the embedding model loaded: a cold load (~0.8s) is too slow for a lookup on every prompt.
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"
+    # Loopback only: other local tools can embed with the same model.
+    ports:
+      - "127.0.0.1:11435:11434"
+    cpus: 4
+    mem_limit: 2g
+
+  # Pulls the embedding model into the ollama volume; a no-op once it is there.
+  ollama-model:
+    image: ollama/ollama:0.40.26
+    entrypoint: ["ollama", "pull", "nomic-embed-text"]
+    environment:
+      OLLAMA_HOST: ollama:11434
+    depends_on:
+      ollama:
+        condition: service_started
+    restart: on-failure
+
+volumes:
+  pgdata:
+  ollama:

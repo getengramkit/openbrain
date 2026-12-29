@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up OpenBrain
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/services/openbrain
+ExecStart=%h/services/openbrain/scripts/backup.sh

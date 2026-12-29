@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      # npm test migrates openbrain_test in the Postgres from compose.yaml (127.0.0.1:5433), with the
+      # passwords from .env, as in the README.
+      - name: Start Postgres
+        run: |
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
+          } > .env
+          docker compose up -d --wait db
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Stop services
+        if: always()
+        run: docker compose down -v
