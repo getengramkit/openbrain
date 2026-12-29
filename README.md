@@ -277,6 +277,17 @@ claude mcp add --scope user --transport http openbrain http://localhost:8787/mcp
   --header "Authorization: Bearer <the tool's token>"
 ```
 
+For a client that starts its servers itself and speaks only stdio, run `src/stdio.ts` (Node 24 or later, after
+`npm install`) with the database's address and the tool's token:
+
+```sh
+DATABASE_URL="postgres://openbrain_app:<APP_DB_PASSWORD>@127.0.0.1:5433/openbrain" OPENBRAIN_TOKEN="<the tool's token>" \
+  OLLAMA_URL=http://127.0.0.1:11435 node src/stdio.ts
+```
+
+It acts as that token's person and offers the same tools. Keep the app from step 1 running too: it embeds new
+memories, and until it has, they are found by keywords only. Without an embedder set, every search is by keywords only.
+
 Memories go to your own space unless you pass `space`: the name of a shared space you are in, such as
 `"household"` (or start a jot with `household:`). `list_spaces` names them.
 

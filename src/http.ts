@@ -168,8 +168,8 @@ const EventBatch = z
 
 const needsJson = (url: URL) => url.pathname === "/mcp" || url.pathname.startsWith("/api/") || url.pathname === "/healthz" || url.pathname === "/readyz";
 
-const toolLogger = (events: Events, req: IncomingMessage): ToolLog => (name, args, result) =>
-  events.record({ kind: "tool_call", name, source: clientOf(req), detail: recallDetail(name, args, result) }).then(
+export const toolLogger = (events: Events, source: string): ToolLog => (name, args, result) =>
+  events.record({ kind: "tool_call", name, source, detail: recallDetail(name, args, result) }).then(
     () => {},
     (e) => logError("tool call not recorded", e),
   );
@@ -187,7 +187,7 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
   const id = "([^/]+)";
   // The routes over one signed-in request's stores; public routes use neither store.
   const routesFor = ({ store, events, account }: Signed): Array<[string, RegExp, Access, Handler]> => {
-  const logTool = (req: IncomingMessage) => toolLogger(events, req);
+  const logTool = (req: IncomingMessage) => toolLogger(events, clientOf(req));
 
   // REST calls are logged under the same names as the MCP tools they mirror.
   const tool = async <T>(req: IncomingMessage, name: string, args: Record<string, unknown>, run: () => Promise<T>) => {
@@ -311,7 +311,7 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
     const scope: ToolScope = (run) =>
       openAs(account, (db) => {
         const { store, events } = signed(db, account, writer);
-        return run(store, toolLogger(events, req));
+        return run(store, toolLogger(events, clientOf(req)));
       });
     const chatHeader = req.headers["x-openwebui-chat-id"];
     const server = createMcpServer({
