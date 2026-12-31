@@ -1,5 +1,5 @@
 import { findSecrets } from "./secrets.ts";
-import type { Queryable } from "./memory.ts";
+import { Forbidden, type Queryable } from "./memory.ts";
 
 export type NewEvent = {
   kind: string;
@@ -59,6 +59,8 @@ export class Events {
   async metrics(days = 30) {
     const q = async (sql: string, params: unknown[] = []) => (await this.db.query(sql, params)).rows;
     const since = `now() - make_interval(days => $1)`;
+    // They count, and quote the searches of, every tool the person uses, not only the spaces a limited token reaches.
+    if ((await q("select token_limited() as limited"))[0].limited) throw new Forbidden("a token limited to some spaces doesn't read usage");
 
     const [totals] = await q(
       `select

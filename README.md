@@ -363,7 +363,7 @@ Tools without MCP can use the REST API, which mirrors the MCP tools:
 | `supersede_memory` | `POST /api/memories/:id/supersede` |
 | `retract_memory` | `POST /api/memories/:id/retract` with `{reason, source}` (403 unless you wrote the memory's first version, manage its space or own the brain) |
 | — | `GET /api/facets` (counts by kind, tag, source) |
-| — | `GET /api/metrics` (the `/metrics` page's numbers, as JSON) |
+| — | `GET /api/metrics` (the `/metrics` page's numbers, as JSON; 403 for a token limited to some spaces) |
 | — | `POST /api/jot` with `{text, source}` (free text, parsed like the dashboard's jot box) |
 | — | `POST /api/events` (usage events for metrics, batched, deduplicated by `key`) |
 | — | `GET /api/stream?kind=&tags=a,b` (server-sent events: one `event: memory` per new memory you can see, see below) |

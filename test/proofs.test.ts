@@ -156,11 +156,18 @@ test("a proof's way to end its connection can't be walked out of with dots in th
     assert.equal((await call(base, proof(id), "/api/memories")).status, 200, "the connection is still open");
   }, options())));
 
-test("a proof can't read what the person's tools searched for", () =>
+test("a token limited to some spaces, or a proof made with it, can't read what the person's tools searched for", () =>
   limited({ household: "read" }, () => withServer(async ({ base }) => {
     const id = await connected(base);
     for (const path of ["/api/metrics", "/api/../api/metrics", "/api/%2e%2e/api/metrics"]) assert.equal((await call(base, proof(id), path)).status, 403, path);
+    const refused = await call(base, clientToken.token, "/api/metrics");
+    assert.equal(refused.status, 403, "the token itself");
+    assert.match((await refused.json()).error, /limited/);
+    assert.equal((await call(base, clientToken.token, "/api/memories")).status, 200, "it still reads its spaces");
   }, options())));
+
+test("a tool's token without limits still reads the usage numbers", () =>
+  withServer(async ({ base }) => assert.equal((await call(base, clientToken.token, "/api/metrics")).status, 200), options()));
 
 test("whoami says a token only reads once it can't write anywhere", () =>
   withServer(async ({ base }) => {

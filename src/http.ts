@@ -478,11 +478,6 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
       sendJson(res, 403, { error: "a dashboard's proof only reads" });
       return null;
     }
-    // What the person's tools searched for isn't among the memories they chose to show.
-    if (url.pathname === "/api/metrics") {
-      sendJson(res, 403, { error: "a dashboard's proof doesn't read usage" });
-      return null;
-    }
     const { id, connection, expires } = proof;
     return { ...connection.account, tokenHash: connection.tokenHash, connection: id, proofEnds: expires, holds: async () => (await connections.live(id)) !== null };
   }
