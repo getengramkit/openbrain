@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { createServer } from "node:http";
 import { Memories } from "../src/memory.ts";
 import { createHandler } from "../src/http.ts";
+import { MemoryFeed } from "../src/stream.ts";
 import { Events } from "../src/events.ts";
 import { hashPassword } from "../src/auth.ts";
 import { Accounts, asViewer as signIn, hashToken, type Open } from "../src/accounts.ts";
@@ -115,7 +116,7 @@ type Served = { base: string; store: Memories; events: Events; db: pg.Client };
 
 // Serves the real handler over a transaction that is rolled back afterwards. Each request runs as its
 // signed-in account, then the connection goes back to account 1 for the test's own store calls.
-export const withServer = (fn: (s: Served) => Promise<void>, options: { auth?: boolean; publicUrl?: string; openWebuiJwtSecret?: string; taskHosts?: string[]; committing?: () => Promise<void> } = {}) =>
+export const withServer = (fn: (s: Served) => Promise<void>, options: { auth?: boolean; publicUrl?: string; openWebuiJwtSecret?: string; taskHosts?: string[]; dashboard?: Parameters<typeof createHandler>[0]["dashboard"]; feed?: boolean; streamPingMs?: number; committing?: () => Promise<void> } = {}) =>
   withTx(appUrl, async (db) => {
     const store = new Memories(db);
     const events = new Events(db);
@@ -146,7 +147,7 @@ export const withServer = (fn: (s: Served) => Promise<void>, options: { auth?: b
       return done;
     };
     const auth = options.auth === false ? undefined : { sessionSecret: "test-session-secret" };
-    const server = createServer(createHandler({ accounts: new Accounts(db), open, auth, publicUrl: options.publicUrl, openWebuiJwtSecret: options.openWebuiJwtSecret, taskHosts: options.taskHosts }));
+    const server = createServer(createHandler({ accounts: new Accounts(db), open, auth, publicUrl: options.publicUrl, openWebuiJwtSecret: options.openWebuiJwtSecret, taskHosts: options.taskHosts, dashboard: options.dashboard, streamPingMs: options.streamPingMs, feed: options.feed ? new MemoryFeed(appUrl) : undefined }));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     try {
       await fn({ base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store, events, db });

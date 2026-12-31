@@ -10,7 +10,8 @@ import { SiteReadings } from "./sites.ts";
 import { Events, retentionFromEnv } from "./events.ts";
 import { startSlack } from "./slack.ts";
 import { MemoryFeed } from "./stream.ts";
-import { exitOnUncaught, logError, stop } from "./log.ts";
+import { dashboardFromEnv } from "./proofs.ts";
+import { errorText, exitOnUncaught, logError, stop } from "./log.ts";
 
 exitOnUncaught();
 
@@ -42,10 +43,18 @@ void feed.start();
 // Trimmed, as Open WebUI trims its copy (FORWARD_USER_INFO_HEADER_JWT_SECRET).
 const openWebuiJwtSecret = env.OPENWEBUI_JWT_SECRET?.trim() || undefined;
 if (openWebuiJwtSecret) console.log("open-webui requests act as the person their X-OpenWebUI-User-Jwt names");
+const dashboard = (() => {
+  try {
+    return dashboardFromEnv(env);
+  } catch (e) {
+    return stop(errorText(e));
+  }
+})();
+if (dashboard) console.log(`${dashboard.origin} may show people's memories, where they have connected it`);
 const readings = new SiteReadings({
   documentsOf: (db) => new Documents(db, embedder?.model, documentSectionLimit, documentAllowance), fetch: { hosts: siteHostsFromEnv(env) }, onPages: () => documentsChanged(),
 });
-const server = createServer(createHandler({ accounts, open, storeOptions, auth, publicUrl, feed, openWebuiJwtSecret, taskHosts: taskHostsFromEnv(env), onDocuments: () => documentsChanged(), onSite: (scope, site) => void readings.start(scope, site), documentSectionLimit, documentAllowance }));
+const server = createServer(createHandler({ accounts, open, storeOptions, auth, publicUrl, feed, openWebuiJwtSecret, taskHosts: taskHostsFromEnv(env), dashboard, onDocuments: () => documentsChanged(), onSite: (scope, site) => void readings.start(scope, site), documentSectionLimit, documentAllowance }));
 server.listen(port, env.HOST ?? "0.0.0.0", () => console.log(`openbrain listening on :${port}`));
 
 if (env.SLACK_APP_TOKEN && env.SLACK_BOT_TOKEN) {

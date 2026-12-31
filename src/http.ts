@@ -13,6 +13,7 @@ import { parseJot } from "./capture.ts";
 import { InvalidWebuiUser, OPENWEBUI_CLIENT, OPENWEBUI_JWT_HEADER, webuiUser } from "./openwebui.ts";
 import { END_USER_HEADER, END_USER_ID, EndUsers } from "./end-users.ts";
 import { Spaces } from "./spaces.ts";
+import { DashboardConnections, InvalidProof, isProof, publicKeyOf, verifyProof } from "./proofs.ts";
 import { Documents } from "./documents.ts";
 import type { Scope } from "./embeddings.ts";
 import { Sites, type Reading } from "./sites.ts";
@@ -25,7 +26,8 @@ type Options = {
   open: Open;
   storeOptions?: StoreOptions;
   auth?: Auth;
-  // Where people reach the dashboard (e.g. through tailscale serve); form posts from it are accepted.
+  // Where people reach the dashboard (e.g. through tailscale serve); form posts from it are accepted. Its origin is also
+  // the audience a dashboard's proof must name (src/proofs.ts); unset, no proof is taken.
   publicUrl?: string;
   // Announces new memories to /api/stream; without it the stream is unavailable.
   feed?: MemoryFeed;
@@ -41,6 +43,9 @@ type Options = {
   // Open WebUI's user-info JWT secret. When set, requests with an open-webui client token act as the person
   // the JWT names (src/openwebui.ts); unset, they act as the token's owner.
   openWebuiJwtSecret?: string;
+  // The dashboard on another site whose pages may call the REST API from a browser, and may connect a key whose proofs
+  // then sign in (src/proofs.ts); without it, neither is.
+  dashboard?: { origin: string };
   // The machines that run tasks, for file_task (src/mcp.ts); with none, it isn't offered.
   taskHosts?: string[];
 };
@@ -56,13 +61,17 @@ type Signed = { store: Memories; events: Events; account: SignedIn };
 // Who a request is signed in as; client is set when a client token signed it, and endUser when an app's key acts for
 // one of its end users (the account is then the end user's). tokenHash is the token's, null for a dashboard session.
 type Caller = Account & { client?: string | null; endUser?: { app: string; id: string } };
-type SignedIn = Caller & { tokenHash: string | null };
+// connection is the dashboard connection whose proof signed the request in, and proofEnds when that proof ends, in
+// seconds; a token has neither. holds says whether the token or connection still signs in as it did, for a request that
+// stays open.
+type SignedIn = Caller & { tokenHash: string | null; connection?: string; proofEnds?: number; holds?: () => Promise<boolean> };
 // The tool and model a token-signed request writes as, for metadata.client and metadata.model.
 type Writer = { client: string; model?: string };
 
 const MAX_BODY = 1024 * 1024;
 const READY_TIMEOUT_MS = 2000;
 const STREAM_PING_MS = 25_000;
+const MAX_MAP = 500, DEFAULT_MAP = 200, MAP_PAGE = 200;
 
 async function readBody(req: IncomingMessage): Promise<string> {
   let size = 0;
@@ -174,7 +183,9 @@ export const toolLogger = (events: Events, source: string): ToolLog => (name, ar
     (e) => logError("tool call not recorded", e),
   );
 
-export function createHandler({ accounts, open, storeOptions, auth, publicUrl, feed, streamPingMs = STREAM_PING_MS, onDocuments, onSite, documentSectionLimit, documentAllowance, openWebuiJwtSecret, taskHosts }: Options) {
+export function createHandler({ accounts, open, storeOptions, auth, publicUrl, feed, streamPingMs = STREAM_PING_MS, onDocuments, onSite, documentSectionLimit, documentAllowance, openWebuiJwtSecret, taskHosts, dashboard }: Options) {
+  const connections = new DashboardConnections(accounts.db);
+  const audience = publicUrl ? new URL(publicUrl).origin : undefined;
   const limiter = new LoginLimiter();
   // A request's database access: its account's, within its token's limits.
   const openAs = <T>(account: SignedIn, fn: Parameters<typeof open<T>>[1]) => open(account.id, fn, account.tokenHash);
@@ -213,17 +224,33 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
     }],
 
     // For apps that hold a person's token (a console or task listener) and need to know whose it is. An app's key also
-    // names the app, and the end user it acts for; a client token names the client it was made for.
+    // names the app, and the end user it acts for; a client token names the client it was made for. onlyReads is there when
+    // the token can't write anywhere, so a dashboard can refuse one that can.
     ["GET", /^\/api\/whoami$/, "key", async () => {
       const client = account.client ? { client: account.client } : {};
       if (account.endUser) return json(200, { account: account.name, app: account.endUser.app, endUser: account.endUser.id, ...client });
-      return json(200, account.kind === "app" ? { account: account.name, app: account.name, ...client } : { account: account.name, ...client });
+      if (account.kind === "app") return json(200, { account: account.name, app: account.name, ...client });
+      return json(200, { account: account.name, ...client, ...(account.tokenHash && (await connections.onlyReads(account.tokenHash)) && { onlyReads: true }) });
     }],
     ["GET", /^\/api\/memories$/, "token", async (req, url) => {
       const args = searchParams(url);
       // log=false keeps the query out of the event log: a per-prompt lookup sends every prompt as a query.
       const search = () => store.search(args);
       return json(200, url.searchParams.get("log") === "false" ? await search() : await tool(req, "search_memories", args, search));
+    }],
+    // What a map draws: the newest current memories the caller sees, without their content. links is empty, as this brain
+    // learns none; a server in front of it that does answers the same shape with them.
+    ["GET", /^\/api\/map$/, "token", async (_req, url) => {
+      const limit = Number(url.searchParams.get("limit") ?? DEFAULT_MAP);
+      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_MAP) throw new InvalidMemory(`limit: a whole number from 1 to ${MAX_MAP}`);
+      const found: Memory[] = [];
+      while (found.length <= limit) {
+        const page = await store.search({ limit: MAP_PAGE, offset: found.length });
+        found.push(...page);
+        if (page.length < MAP_PAGE) break;
+      }
+      const memories = found.slice(0, limit).map((m) => ({ id: m.id, title: m.title, kind: m.kind, space: m.space, author: m.author, createdAt: m.createdAt, tags: m.tags }));
+      return json(200, { memories, links: [], more: found.length > limit });
     }],
     ["POST", /^\/api\/memories$/, "token", async (req) => {
       const body = (await readJson(req)) as any;
@@ -341,6 +368,13 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
     const visible = (e: MemoryEvent) =>
       openAs(account, (db) => new Memories(db).get(e.id)).then(() => true, (err) => (err instanceof NotFound ? false : Promise.reject(err)));
 
+    // A revoked token or an ended connection ends its streams, at the next memory or ping.
+    const stillIn = async () => {
+      if (!account.holds || (await account.holds())) return true;
+      res.end();
+      return false;
+    };
+
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no" });
     res.write(": connected\n\n");
     // One at a time, so events reach the client in the order they were announced.
@@ -348,12 +382,18 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
     const unsubscribe = feed.subscribe((e) => {
       if (!wanted(e)) return;
       queue = queue.then(async () => {
-        if (!res.closed && (await visible(e))) res.write(`event: memory\ndata: ${JSON.stringify(e)}\n\n`);
+        if (res.closed || !(await stillIn())) return;
+        if (await visible(e)) res.write(`event: memory\ndata: ${JSON.stringify(e)}\n\n`);
       }).catch((err) => logError("stream check failed", err));
-    });
-    const ping = setInterval(() => res.write(": ping\n\n"), streamPingMs);
+    }, () => res.end());
+    const ping = setInterval(() => {
+      stillIn().then((ok) => { if (ok && !res.closed) res.write(": ping\n\n"); }, (err) => logError("stream check failed", err));
+    }, streamPingMs);
+    // A stream lasts no longer than the proof that opened it: its reader opens another with a new proof.
+    const over = account.proofEnds && setTimeout(() => res.end(), Math.max(0, account.proofEnds * 1000 - Date.now()));
     res.on("close", () => {
       clearInterval(ping);
+      if (over) clearTimeout(over);
       unsubscribe();
     });
   }
@@ -400,7 +440,8 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
   }
 
   // Who a bearer token signs in as for this access, or null once the request has been answered with why not.
-  async function signInByToken(req: IncomingMessage, res: ServerResponse, access: "token" | "key" | "app"): Promise<SignedIn | null> {
+  async function signInByToken(req: IncomingMessage, res: ServerResponse, url: URL, access: "token" | "key" | "app"): Promise<SignedIn | null> {
+    if (dashboard && access !== "app" && isProof(bearer(req))) return signInByProof(req, res, url);
     const byToken = await accounts.byToken(bearer(req));
     if (!byToken) {
       sendJson(res, 401, { error: "missing or wrong bearer token" });
@@ -418,12 +459,68 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
     }
     // Open WebUI's token is a person's (or an agent's); an app's key never acts as the person a JWT names.
     const caller = byToken.kind !== "app" && account.client === OPENWEBUI_CLIENT && openWebuiJwtSecret ? await webuiPerson(req, res, openWebuiJwtSecret) : account;
-    return caller && { ...caller, tokenHash: hashToken(bearer(req)) };
+    return caller && { ...caller, tokenHash: hashToken(bearer(req)), holds: async () => (await accounts.byToken(bearer(req))) !== null };
+  }
+
+  // A proof acts as the token its connection was made with, within that token's limits, and only asks: all it may change
+  // is to end its own connection. Which route it asks is read from the path as routing reads it, dots resolved.
+  async function signInByProof(req: IncomingMessage, res: ServerResponse, url: URL): Promise<SignedIn | null> {
+    let proof;
+    try {
+      if (!audience) throw new InvalidProof("this brain takes no dashboard's proof until PUBLIC_URL, the address it is reached at, is set");
+      proof = await verifyProof(bearer(req), (id) => connections.live(id), audience);
+    } catch (e) {
+      if (!(e instanceof InvalidProof)) throw e;
+      sendJson(res, 401, { error: e.message });
+      return null;
+    }
+    if (req.method !== "GET" && !(req.method === "DELETE" && /^\/api\/dashboard-connections\/[^/]+$/.test(url.pathname))) {
+      sendJson(res, 403, { error: "a dashboard's proof only reads" });
+      return null;
+    }
+    // What the person's tools searched for isn't among the memories they chose to show.
+    if (url.pathname === "/api/metrics") {
+      sendJson(res, 403, { error: "a dashboard's proof doesn't read usage" });
+      return null;
+    }
+    const { id, connection, expires } = proof;
+    return { ...connection.account, tokenHash: connection.tokenHash, connection: id, proofEnds: expires, holds: async () => (await connections.live(id)) !== null };
+  }
+
+  // Makes a connection between the token that signs the request and the public key the body carries, or ends one: a
+  // token ends any of its connections, a proof only its own.
+  async function connection(req: IncomingMessage, res: ServerResponse, url: URL, id: string | undefined) {
+    const account = await signIn(req, res, url, "token");
+    if (!account) return;
+    if (id !== undefined) {
+      if (account.connection !== undefined && account.connection !== id) return sendJson(res, 403, { error: "a dashboard's proof ends only its own connection" });
+      if (!account.tokenHash || !(await connections.end(id, account.tokenHash))) return sendJson(res, 404, { error: "no such connection" });
+      return void res.writeHead(204).end();
+    }
+    // Open WebUI's token stands for whoever its JWT names, which a connection doesn't carry.
+    if (account.client === OPENWEBUI_CLIENT) return sendJson(res, 403, { error: "connect a dashboard with a token of its own, not Open WebUI's" });
+    const publicKey = publicKeyOf(((await readJson(req)) as { publicKey?: unknown } | null)?.publicKey);
+    if (!publicKey) return sendJson(res, 400, { error: "publicKey: an Ed25519 public key, its 32 bytes in unpadded base64url (a JWK's x)" });
+    const made = await connections.make(account.tokenHash!, publicKey);
+    if (!made) return sendJson(res, 403, { error: "connect a dashboard with a tool's own token, limited to spaces it only reads (npm run account -- limit)" });
+    sendJson(res, 201, { id: made });
+  }
+
+  // Lets the dashboard's pages call the REST API from the browser. Cookies are never taken (no allow-credentials), so a
+  // page gets only what its own Authorization header grants. Answers a preflight, and is then true.
+  function crossOrigin(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    if (!dashboard || !path.startsWith("/api/")) return false;
+    res.setHeader("vary", "Origin");
+    if (req.headers.origin !== dashboard.origin) return false;
+    res.setHeader("access-control-allow-origin", dashboard.origin);
+    if (req.method !== "OPTIONS") return false;
+    res.writeHead(204, { "access-control-allow-methods": "GET, POST, DELETE", "access-control-allow-headers": "authorization, content-type", "access-control-max-age": "600" }).end();
+    return true;
   }
 
   // The person a request is signed in as, or null once the request has been answered with why not.
   async function signIn(req: IncomingMessage, res: ServerResponse, url: URL, access: Exclude<Access, "public">): Promise<SignedIn | null> {
-    if (access !== "session") return signInByToken(req, res, access);
+    if (access !== "session") return signInByToken(req, res, url, access);
     if (!auth) {
       sendHtml(res, 503, setupPage());
       return null;
@@ -445,8 +542,11 @@ export function createHandler({ accounts, open, storeOptions, auth, publicUrl, f
     // A request line such as GET //[ is not a URL; parsing it would throw outside the try and end the process.
     if (!URL.canParse(req.url ?? "/", "http://localhost")) return sendJson(res, 400, { error: "bad request path" });
     const url = new URL(req.url ?? "/", "http://localhost");
+    if (crossOrigin(req, res, url.pathname)) return;
     const started = Date.now();
     try {
+      const connecting = dashboard && url.pathname.match(/^\/api\/dashboard-connections(?:\/([^/]+))?$/);
+      if (connecting && req.method === (connecting[1] === undefined ? "POST" : "DELETE")) return await connection(req, res, url, connecting[1]);
       if (url.pathname === "/mcp") {
         // Stateless, so there is no stream to open for a GET and no session to end with a DELETE.
         if (req.method !== "POST") return void res.writeHead(405, { allow: "POST", "content-type": "application/json" }).end(JSON.stringify({ error: "method not allowed" }));

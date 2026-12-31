@@ -207,6 +207,15 @@ test("a closed connection is dropped from the feed and stops its ping", () =>
     await until("no subscribers", () => feed.subscribers === 0);
   }, { streamPingMs: 30 }));
 
+test("stopping the feed ends every stream, so a restart isn't held up by its readers", { timeout: 5000 }, () =>
+  withStream(async ({ base, feed }) => {
+    const res = await fetch(`${base}/api/stream`, { headers: { authorization: `Bearer ${token}` } });
+    await until("subscribed", () => feed.subscribers === 1);
+    await feed.stop();
+    assert.match(await res.text(), /^: connected/);
+    assert.equal(feed.subscribers, 0);
+  }));
+
 test("a memory with the longest title and the most tags still goes out, title shortened", () =>
   withStream(async ({ base }) => {
     const s = await listen(base, token);

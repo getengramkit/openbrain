@@ -6,8 +6,9 @@ Every AI tool you use starts from zero: what you told one assistant, the next ne
 long-term memory they all share: an append-only Postgres table, an MCP server any model can use, a dashboard
 for people (search, jot, metrics) and Slack capture.
 
-Licensed under [PolyForm Noncommercial 1.0.0](LICENSE): free for noncommercial use. Commercial use needs a
-license, see [License](#license). Prefer not to run it yourself? Hosted brains are at
+Licensed under the [Functional Source License, FSL-1.1-ALv2](LICENSE): use it, change it and run it yourself for
+anything except a competing product or service. Each release becomes Apache 2.0 two years after it ships, see
+[License](#license). Prefer not to run it yourself? Hosted brains are at
 [engramkit.com](https://engramkit.com).
 
 Memories are never edited. A wrong or outdated memory is **superseded** by a new one (or **retracted**),
@@ -192,6 +193,36 @@ a project with access of its own, make it a space and limit its tools to it; a t
 token (no `--client`) and the dashboard have no limits. The migration that added this won't roll back while a tool is
 limited.
 
+### Showing your memories in a dashboard on another site
+
+A dashboard elsewhere can draw your memories from your browser, straight from this brain. Set `DASHBOARD_ORIGIN` to its
+origin (one https origin); unset, no other site's pages can call the API. It needs a token of its own that only reads,
+limited to the spaces you want it to show:
+
+```sh
+npm run --silent account -- token alice --client dashboard
+npm run account -- limit alice --client dashboard alice=read household=read
+```
+
+The dashboard may use the token itself, or connect with it once: `POST /api/dashboard-connections` with the token and
+`{"publicKey": "<base64url>"}`, the raw 32-byte Ed25519 public key of a key pair the dashboard's page holds (a JWK's
+`x`), answers `201 {"id"}`. The brain keeps that key with the connection, as SSH keeps an authorized key, and from then on
+the page signs its own short proofs with the private half: a compact JWS with header
+`{"alg": "EdDSA", "typ": "dashboard-proof+jwt", "kid": "<connection id>"}` and claims `{"iat", "exp", "aud"}`, good for
+at most five minutes (`src/proofs.ts`). `aud` is the origin of the address the page sends it to, such as
+`https://brain.example.com` (scheme, host and port, lowercase, no path), and the brain takes a proof only for its own,
+the origin of `PUBLIC_URL`, so a proof sent to any other address is no use here. Set `PUBLIC_URL` to the address the
+dashboard reaches the brain at: unset or different, the brain refuses its proofs and says which address they were for.
+A proof goes where the token would, reads as the token does, and writes nothing; all it
+may change is to end its own connection (`DELETE /api/dashboard-connections/:id`), while the token may end any of its
+connections. The brain fetches nothing from the dashboard and trusts no key but the one each connection was made with, so
+the dashboard's servers can't open your brain unless they also hold that private key. How the dashboard keeps it is up
+to the dashboard: whoever controls the page your browser runs can read what the token can while it is open, so connect
+only one you trust, and otherwise use the token itself. Each connection is its own: connecting again makes another, and
+a new key means a new connection. Revoking the token ends its connections, and one whose token may do more than read is
+refused until it only reads again. The brain needs to be reachable by your browser, not by the dashboard's servers, so an
+address on your own VPN works if your browser can open it over HTTPS. Nothing else needs setting.
+
 ### Agents
 
 An agent account is a chat model's own memory, for a model you don't want reading everyone's (a local model in
@@ -336,7 +367,9 @@ Tools without MCP can use the REST API, which mirrors the MCP tools:
 | — | `POST /api/jot` with `{text, source}` (free text, parsed like the dashboard's jot box) |
 | — | `POST /api/events` (usage events for metrics, batched, deduplicated by `key`) |
 | — | `GET /api/stream?kind=&tags=a,b` (server-sent events: one `event: memory` per new memory you can see, see below) |
-| — | `GET /api/whoami` (`{account}`: the account the token signs in as, or the person Open WebUI's JWT names; `client` too when a client token signed in) |
+| — | `GET /api/map?limit=` (`{memories, links, more}`: the newest current memories you can see, 1 to 500 of them, without content, for drawing a map; `links` is empty here) |
+| — | `POST /api/dashboard-connections` with `{publicKey}`, `DELETE /api/dashboard-connections/:id` (only with `DASHBOARD_ORIGIN` set, see below) |
+| — | `GET /api/whoami` (`{account}`: the account the token signs in as, or the person Open WebUI's JWT names; `client` too when a client token signed in, and `onlyReads` when that token can write nowhere) |
 
 ### What a memory says about itself
 
@@ -514,9 +547,12 @@ them again after every restore.
 
 ## License
 
-openbrain is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use, as that license
-defines it, is free. Commercial use needs a license from Krux Holdings LLC: write to hello@engramkit.com.
+openbrain is licensed under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE)
+(FSL-1.1-ALv2). You may use, copy, change and share it for any purpose except a competing use: making it available to
+others in a commercial product or service that substitutes for openbrain or for another product or service Krux
+Holdings LLC offers with it, or that offers the same or substantially similar functionality. Running it for yourself or inside your own organization is allowed. Two years after each
+release, that release is also available under the Apache License 2.0. For other terms, write to hello@engramkit.com.
 
-Required Notice: Copyright Krux Holdings LLC (https://engramkit.com)
+Copyright 2026 Krux Holdings LLC (https://engramkit.com)
 
 Security problems: see [SECURITY.md](SECURITY.md).

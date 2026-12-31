@@ -16,7 +16,8 @@ const CHANNEL = "memory_created";
 // Listens for new memories on one dedicated connection (not the pool: a listener holds its connection for
 // good) and passes each to its subscribers. Every subscriber decides for itself whether it may see the memory.
 export class MemoryFeed {
-  private subscribed = new Set<(e: MemoryEvent) => void>();
+  // Each subscriber, with what tells it the feed has stopped.
+  private subscribed = new Map<(e: MemoryEvent) => void, () => void>();
   private client: pg.Client | undefined;
   private timer: NodeJS.Timeout | undefined;
   private stopped = false;
@@ -37,8 +38,8 @@ export class MemoryFeed {
     return this.subscribed.size;
   }
 
-  subscribe(fn: (e: MemoryEvent) => void): () => void {
-    this.subscribed.add(fn);
+  subscribe(fn: (e: MemoryEvent) => void, stopped: () => void = () => {}): () => void {
+    this.subscribed.set(fn, stopped);
     return () => void this.subscribed.delete(fn);
   }
 
@@ -51,6 +52,7 @@ export class MemoryFeed {
   async stop() {
     this.stopped = true;
     clearTimeout(this.timer);
+    for (const stopped of this.subscribed.values()) stopped();
     const client = this.client;
     this.client = undefined;
     await client?.end().catch(() => {});
@@ -90,6 +92,6 @@ export class MemoryFeed {
     } catch {
       return this.warn(`memory feed ignored a notification it could not read (${Buffer.byteLength(payload ?? "")} bytes)`);
     }
-    for (const fn of this.subscribed) fn(event);
+    for (const fn of this.subscribed.keys()) fn(event);
   }
 }
